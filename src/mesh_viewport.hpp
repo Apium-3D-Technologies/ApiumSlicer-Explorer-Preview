@@ -12,6 +12,7 @@ public:
     HRESULT Render(UINT width, UINT height, COLORREF background);
     void Rotate(int deltaX, int deltaY);
     bool Zoom(int wheelDelta);
+    void ResetView();
 
 private:
     HRESULT CreateTargets(UINT width, UINT height);

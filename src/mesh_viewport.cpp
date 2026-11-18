@@ -141,9 +141,7 @@ HRESULT MeshViewport::Initialize(HWND window, UINT width, UINT height, const Mes
 
     hr = UploadMesh(mesh);
     if (FAILED(hr)) { return hr; }
-    const auto view = LoadDirection(kViewDirection);
-    yaw_ = std::atan2(kViewDirection.y, kViewDirection.x);
-    pitch_ = std::asin(XMVectorGetZ(view));
+    ResetView();
 
     context_->IASetInputLayout(layout.Get());
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -309,4 +307,11 @@ bool MeshViewport::Zoom(int wheelDelta) {
     const float previous = zoom_;
     zoom_ = std::clamp(zoom_ * std::pow(1.15f, static_cast<float>(wheelDelta) / WHEEL_DELTA), 0.1f, 20.0f);
     return zoom_ != previous;
+}
+
+void MeshViewport::ResetView() {
+    const auto view = LoadDirection(kViewDirection);
+    yaw_ = std::atan2(kViewDirection.y, kViewDirection.x);
+    pitch_ = std::asin(XMVectorGetZ(view));
+    zoom_ = 1.0f;
 }

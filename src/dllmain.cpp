@@ -2101,6 +2101,10 @@ private:
         case WM_CAPTURECHANGED:
             self->draggingMesh_ = false;
             return 0;
+        case WM_MBUTTONDOWN:
+            self->meshViewport_->ResetView();
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
         case WM_MOUSEWHEEL: {
             RECT area = {};
             GetWindowRect(hwnd, &area);

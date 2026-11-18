@@ -223,6 +223,10 @@ std::wstring CheckPreview(HMODULE dll, const std::vector<uint8_t>& bytes, const 
             SendMessageW(viewport, WM_LBUTTONUP, 0, MAKELPARAM(55, 40));
             SendMessageW(viewport, WM_PAINT, 0, 0);
             Check(IsWindow(viewport), "Direct3D frame failed after mouse input");
+            SendMessageW(viewport, WM_MBUTTONDOWN, MK_MBUTTON, MAKELPARAM(20, 20));
+            SendMessageW(viewport, WM_MBUTTONUP, 0, MAKELPARAM(20, 20));
+            SendMessageW(viewport, WM_PAINT, 0, 0);
+            Check(IsWindow(viewport), "Direct3D frame failed after resetting the view");
         }
         HWND details = FindWindowExW(pane, nullptr, L"RICHEDIT50W", nullptr);
         if (!details) { details = FindWindowExW(pane, nullptr, L"EDIT", nullptr); }
