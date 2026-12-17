@@ -7,10 +7,32 @@ ApiumSlicerExplorerPreview is a Windows shell extension for `.gcode`, `.a3d`, `.
 - Apium-specific metadata properties exposed to Explorer for `.gcode` and `.a3d`
 
 
-## Prerequisites
+## Build and install with Task
+
+Install Go Task with WinGet and open a new terminal.
+
+```powershell
+winget install --id Task.Task --exact --source winget
+```
+
+| Command | Action |
+| --- | --- |
+| `task setup` | Install CMake and add the AMD64 and ARM64 MSVC tools and Windows 11 SDK to Visual Studio 2022. Setup can prompt for administrator elevation. |
+| `task build` | Build the MinSizeRel DLL for the native Windows architecture. |
+| `task build:all` | Build the MinSizeRel DLL for both architectures. |
+| `task build:amd64` | Build the AMD64 MinSizeRel DLL. |
+| `task build:arm64` | Build the ARM64 MinSizeRel DLL. |
+| `task clean` | Remove the `build-task` output tree. |
+| `task install` | Build and register the native MinSizeRel DLL, then restart Explorer and its preview hosts in this Windows session. Open Explorer windows may close. |
+
+After setup installs CMake, open a new terminal so it is on PATH. The Task builds write to
+`build-task/<amd64|arm64>/MinSizeRel/ApiumSlicerExplorerPreview.dll`. Run `task install`
+from a regular terminal for per-user registration.
+
+## Manual build prerequisites
 **Note: The Windows 10/11 SDK should be installed with Visual Studio.**
 - [Visual Studio 2022](https://visualstudio.microsoft.com/downloads/)
-- [CMake (>= 3.20)](https://cmake.org/download/)
+- [CMake (>= 3.21 for Visual Studio 2022, >= 3.20 for Ninja)](https://cmake.org/download/)
 - [Ninja](https://github.com/ninja-build/ninja/releases) (only required for Ninja builds)
 
 Build toolchain requirement:

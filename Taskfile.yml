@@ -1,0 +1,41 @@
+version: '3'
+
+vars:
+  POWERSHELL: powershell.exe -NoProfile -ExecutionPolicy Bypass -File
+
+tasks:
+  setup:
+    desc: Install CMake and the MSVC and Windows SDK components for both targets
+    cmds:
+      - '{{.POWERSHELL}} scripts/setup.ps1'
+
+  build:
+    desc: Build the MinSizeRel DLL for the native Windows architecture
+    cmds:
+      - '{{.POWERSHELL}} scripts/build.ps1 -Architecture Native'
+
+  build:all:
+    desc: Build the AMD64 and ARM64 MinSizeRel DLLs
+    cmds:
+      - task: build:amd64
+      - task: build:arm64
+
+  build:amd64:
+    desc: Build the AMD64 MinSizeRel DLL
+    cmds:
+      - '{{.POWERSHELL}} scripts/build.ps1 -Architecture amd64'
+
+  build:arm64:
+    desc: Build the ARM64 MinSizeRel DLL
+    cmds:
+      - '{{.POWERSHELL}} scripts/build.ps1 -Architecture arm64'
+
+  clean:
+    desc: Remove both Task build directories
+    cmds:
+      - '{{.POWERSHELL}} scripts/build.ps1 -CleanTaskBuilds'
+
+  install:
+    desc: Build and register the native MinSizeRel DLL and restart Explorer
+    cmds:
+      - '{{.POWERSHELL}} scripts/build.ps1 -Architecture Native -Register -RestartExplorer'

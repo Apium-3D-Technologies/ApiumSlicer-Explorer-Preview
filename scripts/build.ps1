@@ -8,6 +8,8 @@ without registering.
 Explorer is restored if it was stopped to release a DLL lock. Add
 -RestartExplorer to restart Explorer and its preview hosts in the current
 Windows session after successful registration.
+-Architecture selects a Visual Studio target and defaults its output to
+build-task/<architecture>. Use -CleanTaskBuilds to remove that build tree.
 .EXAMPLE
 ./scripts/build.ps1 -Register
 .EXAMPLE
@@ -25,8 +27,12 @@ param(
     [ValidateSet("Debug", "Release", "RelWithDebInfo", "MinSizeRel")]
     [string]$Config = "MinSizeRel",
 
+    [ValidateSet("Native", "amd64", "arm64")]
+    [string]$Architecture,
+
     [string]$BuildDir = "",
     [switch]$Clean,
+    [switch]$CleanTaskBuilds,
     [switch]$Ninja,
     [switch]$Register,
     [switch]$RestartExplorer,
@@ -39,24 +45,30 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$taskBuildRoot = Join-Path $repoRoot "build-task"
 $script:buildSessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId
 $script:explorerNeedsRestore = $false
+. (Join-Path $PSScriptRoot "visual-studio.ps1")
 
-function Get-VsWherePath {
-    $candidates = @()
-    if (${env:ProgramFiles(x86)}) {
-        $candidates += (Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe")
+function Get-NativeArchitecture {
+    # Process architecture can be x86 or x64 under emulation on ARM64.
+    if (-not ([System.Management.Automation.PSTypeName]'Apium.NativeArchitecture').Type) {
+        Add-Type -Namespace Apium -Name NativeArchitecture -MemberDefinition @"
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine);
+"@
     }
-    if ($env:ProgramFiles) {
-        $candidates += (Join-Path $env:ProgramFiles "Microsoft Visual Studio\Installer\vswhere.exe")
+    [uint16]$processMachine = 0
+    [uint16]$nativeMachine = 0
+    if (-not [Apium.NativeArchitecture]::IsWow64Process2([IntPtr](-1), [ref]$processMachine, [ref]$nativeMachine)) {
+        throw [ComponentModel.Win32Exception]::new()
     }
 
-    foreach ($candidate in $candidates) {
-        if (Test-Path $candidate) {
-            return $candidate
-        }
+    switch ($nativeMachine) {
+        0x8664 { return "amd64" }
+        0xAA64 { return "arm64" }
+        default { throw ("Unsupported Windows architecture (machine type 0x{0:X4})." -f $nativeMachine) }
     }
-    return $null
 }
 
 function Get-VsDevCmdPath {
@@ -316,7 +328,10 @@ function Release-DllLocks {
 function Invoke-RegistrationScript {
     param([string]$Name, [string[]]$Arguments)
 
-    $powershell = Join-Path $env:SystemRoot "System32/WindowsPowerShell/v1.0/powershell.exe"
+    $systemDir = Join-Path $env:SystemRoot "System32"
+    $sysnative = Join-Path $env:SystemRoot "Sysnative"
+    if (Test-Path -LiteralPath $sysnative -PathType Container) { $systemDir = $sysnative }
+    $powershell = Join-Path $systemDir "WindowsPowerShell/v1.0/powershell.exe"
     & $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $Name) @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Name failed with exit code $LASTEXITCODE." }
 }
@@ -331,9 +346,13 @@ function Stop-ExplorerForRestart {
     Write-Host "Restarting Explorer and preview hosts in the current Windows session."
     $explorerProcesses = @(Get-CurrentSessionProcess -Name "explorer")
     $previewProcesses = @(Get-CurrentSessionProcess -Name "prevhost")
+    $thumbnailHosts = @(Get-CurrentSessionProcess -Name "dllhost" | Where-Object {
+        try { $_.Modules.ModuleName -contains "ApiumSlicerExplorerPreview.dll" }
+        catch { $false }
+    })
     $script:explorerNeedsRestore = $true
     # Release cached preview handlers before restarting their caller.
-    foreach ($process in ($previewProcesses + $explorerProcesses)) {
+    foreach ($process in ($previewProcesses + $thumbnailHosts + $explorerProcesses)) {
         try {
             Stop-Process -InputObject $process -Force -ErrorAction Stop
             Wait-Process -InputObject $process -Timeout 5 -ErrorAction Stop
@@ -358,6 +377,33 @@ if ($RemainingArgs -and $RemainingArgs.Count -gt 0) {
 if ($Ninja) { $Generator = "Ninja" }
 if ($RestartExplorer -and -not $Register) {
     throw "-RestartExplorer requires -Register."
+}
+if ($CleanTaskBuilds) {
+    if (Test-Path -LiteralPath $taskBuildRoot) {
+        $buildTree = Get-Item -LiteralPath $taskBuildRoot -Force
+        if (-not $buildTree.PSIsContainer -or ($buildTree.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-ChildItem -LiteralPath $buildTree.FullName -Recurse -Force -Attributes ReparsePoint | Select-Object -First 1)) {
+            throw "Expected a local build directory without links: $taskBuildRoot"
+        }
+        Write-Host "Removing $($buildTree.FullName)"
+        Remove-Item -LiteralPath $buildTree.FullName -Recurse -Force
+    }
+    return
+}
+
+$platform = "x64"
+if ($Architecture) {
+    if ($Generator -ne "VisualStudio") { throw "-Architecture requires the Visual Studio generator." }
+    if ($Architecture -eq "Native" -or $Register) {
+        $nativeArchitecture = Get-NativeArchitecture
+        if ($Architecture -eq "Native") { $Architecture = $nativeArchitecture }
+        if ($Register -and $Architecture -ne $nativeArchitecture) {
+            throw "Installation requires a native $nativeArchitecture build."
+        }
+    }
+    $Architecture = $Architecture.ToLowerInvariant()
+    if ($Architecture -eq "arm64") { $platform = "ARM64" }
+    if ([string]::IsNullOrWhiteSpace($BuildDir)) { $BuildDir = Join-Path $taskBuildRoot $Architecture }
 }
 if ([string]::IsNullOrWhiteSpace($BuildDir)) {
     $BuildDir = if ($Generator -eq "Ninja") { "build-ninja" } else { "build" }
@@ -385,7 +431,13 @@ try {
 
     Write-Host "Configuring ($Generator): $BuildDir"
     if ($Generator -eq "VisualStudio") {
-        cmake -S $repoRoot -B $BuildDir -G "Visual Studio 17 2022" -A x64
+        $cmakeArgs = @("-S", $repoRoot, "-B", $BuildDir, "-G", "Visual Studio 17 2022", "-A", $platform)
+        if ($Architecture -and -not (Test-Path -LiteralPath (Join-Path $BuildDir "CMakeCache.txt"))) {
+            $vsPath = Find-Vs2022Path -Components $msvcComponents[$Architecture]
+            if (-not $vsPath) { throw "Visual Studio 2022 C++ tools for $Architecture are missing. Run task setup." }
+            $cmakeArgs += "-DCMAKE_GENERATOR_INSTANCE=$vsPath"
+        }
+        cmake @cmakeArgs
     } else {
         if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { Import-VsDevEnvironment }
         cmake -S $repoRoot -B $BuildDir -G Ninja "-DCMAKE_BUILD_TYPE=$Config"
