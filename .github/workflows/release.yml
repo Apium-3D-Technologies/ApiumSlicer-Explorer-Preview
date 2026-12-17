@@ -13,10 +13,71 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build and release Windows x64
-    runs-on: windows-2022
+  build:
+    name: Build and test Windows ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: windows-2022
+            generator: Visual Studio 17 2022
+            platform: x64
+          - arch: arm64
+            runner: windows-11-arm
+            generator: Visual Studio 18 2026
+            platform: ARM64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+      BUILD_GENERATOR: ${{ matrix.generator }}
+      BUILD_PLATFORM: ${{ matrix.platform }}
+      BUILD_CONFIG: MinSizeRel
+
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Configure build
+        run: |
+          $cmakeArgs = @('-S', '.', '-B', 'build', '-G', $env:BUILD_GENERATOR, '-A', $env:BUILD_PLATFORM, '-DBUILD_TESTING=ON')
+          if ($env:RELEASE_TAG -cmatch '^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$') {
+            $cmakeArgs += "-DASXP_RELEASE_VERSION=$($Matches[1])"
+          }
+          cmake @cmakeArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build DLL and tests
+        run: cmake --build build --config $env:BUILD_CONFIG --parallel
+
+      - name: Run tests
+        run: ctest --test-dir build -C $env:BUILD_CONFIG --output-on-failure --no-tests=error
+
+      - name: Package release assets
+        run: ./scripts/package-release.ps1 -Config $env:BUILD_CONFIG
+
+      - name: Upload release assets for Windows ${{ matrix.arch }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows-${{ matrix.arch }}
+          path: |
+            dist/asxp_win_${{ matrix.arch }}.dll
+            dist/asxp_win_${{ matrix.arch }}.zip
+            dist/SHA256SUMS_${{ matrix.arch }}.txt
+          if-no-files-found: error
+          overwrite: true
+
+  release:
+    name: Publish Windows release
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 10
     permissions:
       contents: write
     defaults:
@@ -26,39 +87,28 @@ jobs:
       RELEASE_TAG: ${{ github.ref_name }}
 
     steps:
-      - name: Check out tagged source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Download release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-
-      - name: Configure MinSizeRel build
-        run: |
-          $cmakeArgs = @('-S', '.', '-B', 'build', '-G', 'Visual Studio 17 2022', '-A', 'x64', '-DBUILD_TESTING=ON')
-          if ($env:RELEASE_TAG -cmatch '^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$') {
-            $cmakeArgs += "-DASXP_RELEASE_VERSION=$($Matches[1])"
-          }
-          cmake @cmakeArgs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Build DLL and tests
-        run: cmake --build build --config MinSizeRel --parallel
-
-      - name: Run tests
-        run: ctest --test-dir build -C MinSizeRel --output-on-failure --no-tests=error
-
-      - name: Package release assets
-        run: ./scripts/package-release.ps1
+          path: dist
+          pattern: release-windows-*
+          merge-multiple: true
 
       - name: Publish release with assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          $assets = @(
-            'dist/ApiumSlicerExplorerPreview.dll'
-            'dist/ApiumSlicerExplorerPreview-windows-x64.zip'
-            'dist/SHA256SUMS.txt'
-          )
+          $assets = foreach ($arch in @('amd64', 'arm64')) {
+            "dist/asxp_win_${arch}.dll"
+            "dist/asxp_win_${arch}.zip"
+            "dist/SHA256SUMS_${arch}.txt"
+          }
+          foreach ($asset in $assets) {
+            if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) {
+              throw "Release asset not found: $asset"
+            }
+          }
           # Only stable version tags become regular releases. Other tags are prereleases.
           $prerelease = $env:RELEASE_TAG -cnotmatch '^v?\d+\.\d+\.\d+(?:\+[0-9A-Za-z.-]+)?$'
           $releaseArgs = @("--prerelease=$($prerelease.ToString().ToLowerInvariant())")
