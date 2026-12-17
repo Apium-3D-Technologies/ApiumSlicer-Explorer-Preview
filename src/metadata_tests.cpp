@@ -172,6 +172,60 @@ void TestBoundariesAndFallbacks() {
     }
 }
 
+void TestGcodePrintStatistics() {
+    const std::string statistics =
+        "; objects_info = {\"objects\":[{\"name\":\"part id:0 copy 0\",\"polygon\":[[0,1],[2,3]]},"
+        "{\"name\":\"part \\\"{]}\\\" id:0 copy 1\",\"polygon\":[[4,5],[6,7]]}]}\r\n"
+        "; filament used [mm] = 10000.25, 8245.24\r\n"
+        "; filament used [g] = 42.00, 13.00\r\n"
+        "; total filament used [g] = 57.93\r\n";
+    const std::string gcode = kHeader + statistics + kConfig;
+    const auto metadata = ParseApiumMetadata({gcode.begin(), gcode.end()});
+    Check(metadata.filamentGrams == 57.93, "Prefer the slicer's total weight");
+    Check(metadata.filamentMeters && *metadata.filamentMeters > 18.24548 && *metadata.filamentMeters < 18.24550,
+          "Sum material lengths and convert mm to m");
+    Check(metadata.printedPartCount == 2, "Count instances including copies of the same model");
+
+    const std::string legacy = kHeader +
+        "; objects_info = {\"objects\":[]}\n"
+        "; filament used [mm] = 10000, invalid\n"
+        "; filament used [g] = 0, 13.5\n";
+    const auto partial = ParseApiumMetadata({legacy.begin(), legacy.end()});
+    Check(partial.filamentGrams == 13.5, "Sum per-extruder weights without a total");
+    Check(!partial.filamentMeters && !partial.printedPartCount, "Omit invalid length and unknown part count");
+
+    const std::string mixed = kHeader +
+        "; filament used [m] = 1, 0, 2\n"
+        "; filament_diameter = 2, nil, 1\n"
+        "; filament_density = 1, nil, 2\n";
+    const auto calculated = ParseApiumMetadata({mixed.begin(), mixed.end()});
+    Check(calculated.filamentMeters == 3 && calculated.filamentGrams &&
+          *calculated.filamentGrams > 6.28318 && *calculated.filamentGrams < 6.28319,
+          "Calculate each active extruder's weight using its diameter and density");
+
+    const std::string incomplete = kHeader +
+        "; filament used [mm] = 1000, 2000\n"
+        "; filament_diameter = 1.75\n"
+        "; filament_density = 1.4, 0\n"
+        "; max_chamber_temperature = 80\n";
+    const auto lengthOnly = ParseApiumMetadata({incomplete.begin(), incomplete.end()});
+    Check(lengthOnly.filamentMeters == 3 && !lengthOnly.filamentGrams && lengthOnly.chamberTemperature.empty(),
+          "Keep the length without reporting a partial weight or the chamber limit");
+
+    std::string polygon = "[0,0]";
+    for (size_t i = 0; i < 10'000; ++i) {
+        polygon += ",[1,1]";
+    }
+    const std::string footer = "\n; objects_info = {\"objects\":[{\"name\":\"part\",\"polygon\":[" + polygon + "]}]}\n"
+        "; filament used [mm] = 1000\n" + kConfig + std::string(8192, ' ') + "\n" + kThumbnail;
+    SparseStream stream(128 * kMiB, kHeader, footer);
+    std::vector<uint8_t> bytes;
+    ApiumMetadata fromStream;
+    Check(ReadPreviewStream(&stream, bytes, fromStream, true), "Long object list load");
+    Check(fromStream.printedPartCount == 1 && fromStream.filamentMeters == 1.0, "Read object list across the initial tail window");
+    Check(stream.bytesRead == 128 * 1024, "Keep the long object list read bounded");
+}
+
 void TestA3d() {
     mz_zip_archive archive = {};
     Check(mz_zip_writer_init_heap(&archive, 0, 0) != 0, "ZIP writer");
@@ -225,6 +279,7 @@ int main() {
     try {
         TestSparseGcode();
         TestBoundariesAndFallbacks();
+        TestGcodePrintStatistics();
         TestA3d();
         TestFileReader();
         const std::vector<uint8_t> empty;

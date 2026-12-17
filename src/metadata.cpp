@@ -10,10 +10,13 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <climits>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <cwctype>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -949,6 +952,150 @@ void FillMetadataFieldsFromMap(ApiumMetadata& metadata, const std::unordered_map
     metadata.printTime = ToWideField(PickValue(keyValues, {"estimated printing time (normal mode)", "estimated printing time"}));
 }
 
+std::string_view NextFilamentField(std::string_view& values) {
+    const size_t comma = values.find(',');
+    const auto field = values.substr(0, comma);
+    values = comma == std::string_view::npos ? std::string_view{} : values.substr(comma + 1);
+    return field;
+}
+
+std::optional<double> ParseNonnegativeNumber(std::string_view field) {
+    const size_t first = field.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const char* end = field.data() + field.find_last_not_of(" \t\r\n") + 1;
+    double amount = 0;
+    const auto parsed = std::from_chars(field.data() + first, end, amount);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(amount) || amount < 0) {
+        return std::nullopt;
+    }
+    return amount;
+}
+
+std::optional<double> SumFilamentValues(std::string_view values) {
+    if (values.empty() || values.back() == ',') {
+        return std::nullopt;
+    }
+    double total = 0;
+    while (!values.empty()) {
+        const auto amount = ParseNonnegativeNumber(NextFilamentField(values));
+        if (!amount) {
+            return std::nullopt;
+        }
+        total += *amount;
+    }
+    return std::isfinite(total) ? std::optional<double>(total) : std::nullopt;
+}
+
+std::optional<double> CalculateFilamentGrams(
+    std::string_view lengths, double metersPerUnit, std::string_view diameters, std::string_view densities) {
+    const bool sharedDiameter = diameters.find(',') == std::string_view::npos;
+    const bool sharedDensity = densities.find(',') == std::string_view::npos;
+    double grams = 0;
+    while (!lengths.empty()) {
+        const auto length = ParseNonnegativeNumber(NextFilamentField(lengths));
+        const auto diameter = sharedDiameter ? diameters : NextFilamentField(diameters);
+        const auto density = sharedDensity ? densities : NextFilamentField(densities);
+        if (!length) {
+            return std::nullopt;
+        }
+        if (*length == 0) {
+            continue;
+        }
+        const auto diameterMm = ParseNonnegativeNumber(diameter);
+        const auto gramsPerCm3 = ParseNonnegativeNumber(density);
+        if (!diameterMm || *diameterMm == 0 || !gramsPerCm3 || *gramsPerCm3 == 0) {
+            return std::nullopt;
+        }
+        // A length in metres times the cross section in mm² gives the volume in cm³.
+        const double radiusMm = *diameterMm / 2;
+        const double volumeCm3 = *length * metersPerUnit * std::numbers::pi * radiusMm * radiusMm;
+        grams += volumeCm3 * *gramsPerCm3;
+    }
+    return std::isfinite(grams) ? std::optional<double>(grams) : std::nullopt;
+}
+
+void ReadFilamentUsage(const std::unordered_map<std::string, std::string>& values, ApiumMetadata& metadata) {
+    const auto field = [&values](const char* key) -> std::string_view {
+        const auto it = values.find(key);
+        return it == values.end() ? std::string_view{} : std::string_view(it->second);
+    };
+    metadata.filamentGrams = SumFilamentValues(field("total filament used [g]"));
+    if (!metadata.filamentGrams) {
+        metadata.filamentGrams = SumFilamentValues(field("filament used [g]"));
+    }
+
+    auto lengths = field("filament used [mm]");
+    double metersPerUnit = 0.001;
+    if (lengths.empty()) {
+        lengths = field("filament used [m]");
+        metersPerUnit = 1;
+    }
+    if (const auto total = SumFilamentValues(lengths)) {
+        metadata.filamentMeters = *total * metersPerUnit;
+        if (!metadata.filamentGrams) {
+            metadata.filamentGrams = CalculateFilamentGrams(
+                lengths, metersPerUnit, field("filament_diameter"), field("filament_density"));
+        }
+    }
+}
+
+std::optional<size_t> CountPrintedParts(std::string_view objectsInfo) {
+    // ApiumSlicer writes one record per print instance in its compact JSON footer.
+    constexpr std::string_view prefix = R"({"objects":[)";
+    if (!objectsInfo.starts_with(prefix) || !objectsInfo.ends_with("]}")) {
+        return std::nullopt;
+    }
+    const auto entries = objectsInfo.substr(prefix.size(), objectsInfo.size() - prefix.size() - 2);
+    std::vector<char> closers;
+    bool inString = false;
+    bool expectRecord = true;
+    size_t count = 0;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const char ch = entries[i];
+        if (inString) {
+            if (ch == '\\') {
+                ++i;
+            } else if (ch == '"') {
+                inString = false;
+            }
+            continue;
+        }
+        if (closers.empty()) {
+            if (std::isspace(static_cast<unsigned char>(ch))) {
+                continue;
+            }
+            if (!expectRecord && ch == ',') {
+                expectRecord = true;
+                continue;
+            }
+            if (!expectRecord || ch != '{') {
+                return std::nullopt;
+            }
+            expectRecord = false;
+            ++count;
+        }
+        switch (ch) {
+        case '"': inString = true; break;
+        case '{': closers.push_back('}'); break;
+        case '[': closers.push_back(']'); break;
+        case '}':
+        case ']':
+            if (closers.back() != ch) {
+                return std::nullopt;
+            }
+            closers.pop_back();
+            break;
+        }
+    }
+    // With object labeling disabled, the slicer emits an empty array even for a print with parts.
+    if (expectRecord || !closers.empty()) {
+        return std::nullopt;
+    }
+    return count;
+}
+
 ParsedMapResult ParseKeyValuesFromText(std::string_view text, bool commentOnly) {
     ParsedMapResult result;
     size_t lineStart = 0;
@@ -1155,6 +1302,15 @@ void ParseGcodeWindows(std::string_view tail, std::string_view header, ApiumMeta
     }
     metadata.isApium = tailResult.hasApiumGeneratorMarker || tailResult.hasApiumConfigBlock;
     FillMetadataFieldsFromMap(metadata, tailResult.keyValues);
+    const auto& values = tailResult.keyValues;
+    const auto chamber = PickValue(values, {"chamber_temperature"});
+    if (ParseNonnegativeNumber(chamber)) {
+        metadata.chamberTemperature = ToWideField(chamber);
+    }
+    ReadFilamentUsage(values, metadata);
+    if (const auto objects = values.find("objects_info"); objects != values.end()) {
+        metadata.printedPartCount = CountPrintedParts(objects->second);
+    }
     (void)ParseGcodeThumbnailBlock(tail, 0, metadata.thumbnailBytes);
     if (metadata.thumbnailBytes.empty()) {
         (void)ParseGcodeThumbnailBlock(header, 0, metadata.thumbnailBytes);
@@ -1367,10 +1523,13 @@ bool ReadPreviewStream(IStream* stream, std::vector<uint8_t>& outBytes, ApiumMet
     // missing field must never trigger a scan through the G-code body.
     const size_t tailLimit = static_cast<size_t>(std::min<ULONGLONG>(fileSize, kTailScanBytes));
     while (tailSize < tailLimit) {
-        const size_t configStart = FindFooterStart(ByteView(tailBytes));
+        const auto window = ByteView(tailBytes);
+        const size_t configStart = FindFooterStart(window);
         // ApiumSlicer writes time/statistics immediately before the config.
-        // Keep some preceding context when the marker is near a window edge.
-        if (configStart != std::string_view::npos && configStart >= 4096) {
+        // The object list is immediately before the length and can span the window edge.
+        const size_t lengthLine = window.rfind("\n; filament used [mm] =", configStart);
+        const bool mayCutObjectList = lengthLine != std::string_view::npos && window.find('\n') == lengthLine;
+        if (configStart != std::string_view::npos && configStart >= 4096 && !mayCutObjectList) {
             break;
         }
         const size_t nextSize = std::min(tailSize * 2, tailLimit);

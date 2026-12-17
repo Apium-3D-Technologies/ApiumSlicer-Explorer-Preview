@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cwctype>
+#include <format>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -678,13 +679,26 @@ std::vector<PreviewRow> BuildPreviewRows(const ApiumMetadata& metadata) {
     addLine(L"Nozzle Diameter", AppendUnit(metadata.nozzleDiameter, L"mm"));
     addLine(L"Nozzle Temperature", AppendUnit(metadata.nozzleTemperature, L"\xB0""C"));
     addLine(L"Bed Temperature", AppendUnit(metadata.bedTemperature, L"\xB0""C"));
+    addLine(L"Chamber Temperature", AppendUnit(metadata.chamberTemperature, L"\xB0""C"));
     addLine(L"Layer Height", AppendUnit(metadata.layerHeight, L"mm"));
     addLine(L"Perimeters", metadata.perimeters);
     addLine(L"Infill Pattern", metadata.infillPattern);
     addLine(L"Infill Density", metadata.infillDensity);
-    if (!metadata.printTime.empty()) {
-        addLine(L"Print Time", metadata.printTime);
+    if (metadata.printedPartCount) {
+        addLine(L"Parts", std::to_wstring(*metadata.printedPartCount));
     }
+    std::wstring filamentUsed;
+    if (metadata.filamentGrams) {
+        filamentUsed = std::format(L"{:.2f} g", *metadata.filamentGrams);
+    }
+    if (metadata.filamentMeters) {
+        if (!filamentUsed.empty()) {
+            filamentUsed += L" / ";
+        }
+        filamentUsed += std::format(L"{:.2f} m", *metadata.filamentMeters);
+    }
+    addLine(L"Filament Used", std::move(filamentUsed));
+    addLine(L"Print Time", metadata.printTime);
     return rows;
 }
 

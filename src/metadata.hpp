@@ -3,7 +3,9 @@
 #include <windows.h>
 #include <objidl.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,11 +19,15 @@ struct ApiumMetadata {
     std::wstring nozzleDiameter;
     std::wstring nozzleTemperature;
     std::wstring bedTemperature;
+    std::wstring chamberTemperature;
     std::wstring layerHeight;
     std::wstring perimeters;
     std::wstring infillPattern;
     std::wstring infillDensity;
     std::wstring printTime;
+    std::optional<double> filamentGrams;
+    std::optional<double> filamentMeters;
+    std::optional<std::size_t> printedPartCount;
 
     std::vector<uint8_t> thumbnailBytes;
 
