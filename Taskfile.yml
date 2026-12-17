@@ -39,3 +39,8 @@ tasks:
     desc: Build and register the native MinSizeRel DLL and restart Explorer
     cmds:
       - '{{.POWERSHELL}} scripts/build.ps1 -Architecture Native -Register -RestartExplorer'
+
+  release:
+    desc: Build and test the preview, then bump, tag, and push a release
+    cmds:
+      - '{{.POWERSHELL}} scripts/release.ps1'

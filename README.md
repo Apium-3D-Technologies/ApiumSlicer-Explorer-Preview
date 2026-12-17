@@ -24,10 +24,24 @@ winget install --id Task.Task --exact --source winget
 | `task build:arm64` | Build the ARM64 MinSizeRel DLL. |
 | `task clean` | Remove the `build-task` output tree. |
 | `task install` | Build and register the native MinSizeRel DLL, then restart Explorer and its preview hosts in this Windows session. Open Explorer windows may close. |
+| `task release` | Build and test the native DLL, then prompt for a version and push the release commit and tag. |
 
 After setup installs CMake, open a new terminal so it is on PATH. The Task builds write to
 `build-task/<amd64|arm64>/MinSizeRel/ApiumSlicerExplorerPreview.dll`. Run `task install`
 from a regular terminal for per-user registration.
+
+## Publish a release
+
+Run `task release` from a clean Git branch with push access to `origin`.
+After the native MinSizeRel build and tests pass, enter a newer stable version
+such as `1.4.0` or `v1.4.0`. Press Enter with an empty prompt to cancel.
+
+The task checks for existing tags locally and at every push destination of
+`origin`. It commits only `version.inc`, creates an annotated `vX.Y.Z` tag
+and pushes the current branch and tag atomically per destination. The tag
+starts the GitHub Actions workflow that builds, tests and publishes the
+AMD64 and ARM64 packages. If a push fails, inspect the local commit, tag
+and remote refs before retrying the push.
 
 ## Manual build prerequisites
 **Note: The Windows 10/11 SDK should be installed with Visual Studio.**
