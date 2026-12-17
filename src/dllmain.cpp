@@ -32,9 +32,6 @@
 #include "generated/apium_version.h"
 
 
-// Show debug information in preview
-//#define SHOW_DEBUG
-
 // CMake defines ASXP_INTERACTIVE_MESH_PREVIEW as 0 or 1.
 #if ASXP_INTERACTIVE_MESH_PREVIEW
 #include <windowsx.h>
@@ -152,6 +149,7 @@ enum class HandlerKind {
     Property,
 };
 
+#ifdef ASXP_DEBUG
 std::wstring HandlerKindToString(HandlerKind kind) {
     switch (kind) {
     case HandlerKind::Thumbnail:
@@ -228,15 +226,20 @@ void DebugLogWin(std::wstring_view message) {
     CloseHandle(handle);
 }
 
-std::wstring GuidToString(const GUID& guid) {
-    wchar_t buffer[64] = {};
-    (void)StringFromGUID2(guid, buffer, static_cast<int>(std::size(buffer)));
-    return std::wstring(buffer);
-}
-
 std::wstring HResultToString(HRESULT hr) {
     wchar_t buffer[16] = {};
     (void)StringCchPrintfW(buffer, std::size(buffer), L"0x%08lX", static_cast<unsigned long>(hr));
+    return std::wstring(buffer);
+}
+
+#define ASXP_DEBUG_LOG(message) DebugLogWin(message)
+#else
+#define ASXP_DEBUG_LOG(message) ((void)0)
+#endif
+
+std::wstring GuidToString(const GUID& guid) {
+    wchar_t buffer[64] = {};
+    (void)StringFromGUID2(guid, buffer, static_cast<int>(std::size(buffer)));
     return std::wstring(buffer);
 }
 
@@ -807,13 +810,12 @@ std::vector<PreviewRow> BuildMeshPreviewRows(
     return rows;
 }
 
-std::vector<std::wstring> BuildNoMetadataLines(
+#ifdef ASXP_DEBUG
+void AppendPreviewDiagnostics(
+    std::vector<std::wstring>& lines,
     const ApiumMetadata& metadata,
     std::wstring_view initPath,
     std::wstring_view hostProcess) {
-    std::vector<std::wstring> lines;
-    lines.push_back(L"No Apium metadata detected for this file.");
-#ifdef SHOW_DEBUG
     lines.push_back(L"");
     lines.push_back(L"Debug:");
     lines.push_back(L"Build: " + std::wstring(ASXP_NAME_W) + L" v" + std::wstring(ASXP_VERSION_W));
@@ -829,9 +831,8 @@ std::vector<std::wstring> BuildNoMetadataLines(
     lines.push_back(L"Decode: " + metadata.diagnostics.decode);
     lines.push_back(L"ApiumDetect: " + metadata.diagnostics.apiumDetect);
     lines.push_back(L"MissingFields: " + metadata.diagnostics.missingFields);
-#endif
-    return lines;
 }
+#endif
 
 std::string BuildPreviewRtf(
     const std::vector<PreviewRow>& rows,
@@ -1341,7 +1342,7 @@ public:
         } else if (riid == IID_IInitializeWithItem) {
             *ppvObject = static_cast<IInitializeWithItem*>(this);
         } else {
-            DebugLogWin(L"ThumbnailProvider QueryInterface: unsupported riid=" + GuidToString(riid));
+            ASXP_DEBUG_LOG(L"ThumbnailProvider QueryInterface: unsupported riid=" + GuidToString(riid));
             return E_NOINTERFACE;
         }
 
@@ -1369,7 +1370,7 @@ public:
             return E_INVALIDARG;
         }
         if (!ReadPreviewStream(stream, fileBytes_, metadata_)) {
-            DebugLogWin(L"ThumbnailProvider Initialize(IStream): ReadPreviewStream failed");
+            ASXP_DEBUG_LOG(L"ThumbnailProvider Initialize(IStream): ReadPreviewStream failed");
             fileBytes_.clear();
             metadata_ = ApiumMetadata{};
             sourceFilePath_.clear();
@@ -1378,7 +1379,7 @@ public:
         }
         sourceFilePath_.clear();
         initialized_ = true;
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"ThumbnailProvider Initialize(IStream): success, container=" + metadata_.diagnostics.container +
             L", isApium=" + std::wstring(metadata_.isApium ? L"true" : L"false"));
         return S_OK;
@@ -1393,14 +1394,14 @@ public:
         }
         sourceFilePath_ = filePath;
         if (!ReadPreviewFile(filePath, fileBytes_, metadata_)) {
-            DebugLogWin(L"ThumbnailProvider Initialize(IFile): ReadPreviewFile failed");
+            ASXP_DEBUG_LOG(L"ThumbnailProvider Initialize(IFile): ReadPreviewFile failed");
             fileBytes_.clear();
             metadata_ = ApiumMetadata{};
             initialized_ = true;
             return S_OK;
         }
         initialized_ = true;
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"ThumbnailProvider Initialize(IFile): success, container=" + metadata_.diagnostics.container +
             L", isApium=" + std::wstring(metadata_.isApium ? L"true" : L"false"));
         return S_OK;
@@ -1417,7 +1418,7 @@ public:
         PWSTR filePath = nullptr;
         const HRESULT displayNameHr = item->GetDisplayName(SIGDN_FILESYSPATH, &filePath);
         if (FAILED(displayNameHr) || !filePath) {
-            DebugLogWin(L"ThumbnailProvider Initialize(IShellItem): GetDisplayName failed, hr=" + HResultToString(displayNameHr));
+            ASXP_DEBUG_LOG(L"ThumbnailProvider Initialize(IShellItem): GetDisplayName failed, hr=" + HResultToString(displayNameHr));
             fileBytes_.clear();
             metadata_ = ApiumMetadata{};
             initialized_ = true;
@@ -1428,12 +1429,12 @@ public:
         CoTaskMemFree(filePath);
         sourceFilePath_ = path;
         if (!ReadPreviewFile(path.c_str(), fileBytes_, metadata_)) {
-            DebugLogWin(L"ThumbnailProvider Initialize(IShellItem): ReadPreviewFile failed for " + path);
+            ASXP_DEBUG_LOG(L"ThumbnailProvider Initialize(IShellItem): ReadPreviewFile failed for " + path);
             fileBytes_.clear();
             metadata_ = ApiumMetadata{};
         }
         initialized_ = true;
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"ThumbnailProvider Initialize(IShellItem): success, container=" + metadata_.diagnostics.container +
             L", isApium=" + std::wstring(metadata_.isApium ? L"true" : L"false"));
         return S_OK;
@@ -1452,20 +1453,23 @@ public:
         HBITMAP meshBitmap = nullptr;
         MeshPreviewResult meshResult = RenderMeshPreviewToHBitmap(fileBytes_, sourceFilePath_, cx, &meshBitmap);
         if (meshResult.rendered && meshBitmap) {
-            DebugLogWin(
+            ASXP_DEBUG_LOG(
                 L"ThumbnailProvider GetThumbnail: mesh rendered, format=" + meshResult.format +
                 L", triangles=" + std::to_wstring(meshResult.triangles));
             *phbmp = meshBitmap;
             *pdwAlpha = WTSAT_ARGB;
             return S_OK;
         }
-        if (meshResult.isMesh || IsMeshPreviewExtension(sourceFilePath_)) {
-            DebugLogWin(
+        const bool meshExtension = IsMeshPreviewExtension(sourceFilePath_);
+#ifdef ASXP_DEBUG
+        if (meshResult.isMesh || meshExtension) {
+            ASXP_DEBUG_LOG(
                 L"ThumbnailProvider GetThumbnail: mesh render unavailable, status=" + meshResult.status +
                 L", hint=" + (sourceFilePath_.empty() ? std::wstring(L"<stream>") : sourceFilePath_));
-            if (IsMeshPreviewExtension(sourceFilePath_)) {
-                return E_FAIL;
-            }
+        }
+#endif
+        if (meshExtension) {
+            return E_FAIL;
         }
 
         std::vector<uint8_t> pngBytes = metadata_.thumbnailBytes;
@@ -1506,7 +1510,6 @@ public:
     PreviewHandler() : refCount_(1) {
         g_objCount.fetch_add(1);
         hostProcessName_ = GetCurrentProcessName();
-        initPath_ = L"unknown";
         RefreshSystemColors();
     }
     ~PreviewHandler() {
@@ -1535,7 +1538,7 @@ public:
         } else if (riid == IID_IObjectWithSite) {
             *ppvObject = static_cast<IObjectWithSite*>(this);
         } else {
-            DebugLogWin(L"PreviewHandler QueryInterface: unsupported riid=" + GuidToString(riid));
+            ASXP_DEBUG_LOG(L"PreviewHandler QueryInterface: unsupported riid=" + GuidToString(riid));
             return E_NOINTERFACE;
         }
 
@@ -1549,7 +1552,7 @@ public:
         if (hwndPreview_) {
             InvalidateRect(hwndPreview_, nullptr, TRUE);
         }
-        DebugLogWin(L"PreviewHandlerVisuals SetBackgroundColor");
+        ASXP_DEBUG_LOG(L"PreviewHandlerVisuals SetBackgroundColor");
         return S_OK;
     }
 
@@ -1568,14 +1571,14 @@ public:
         if (hwndFooter_) {
             SendMessageW(hwndFooter_, WM_SETFONT, reinterpret_cast<WPARAM>(font_.get()), TRUE);
         }
-        DebugLogWin(L"PreviewHandlerVisuals SetFont");
+        ASXP_DEBUG_LOG(L"PreviewHandlerVisuals SetFont");
         return S_OK;
     }
 
     IFACEMETHODIMP SetTextColor(COLORREF color) override {
         hostTextColor_ = color;
         RefreshSystemColors();
-        DebugLogWin(L"PreviewHandlerVisuals SetTextColor");
+        ASXP_DEBUG_LOG(L"PreviewHandlerVisuals SetTextColor");
         return S_OK;
     }
 
@@ -1590,15 +1593,17 @@ public:
         PWSTR filePath = nullptr;
         const HRESULT displayNameHr = item->GetDisplayName(SIGDN_FILESYSPATH, &filePath);
         if (FAILED(displayNameHr) || !filePath) {
-            DebugLogWin(L"PreviewHandler Initialize(IShellItem): GetDisplayName(SIGDN_FILESYSPATH) failed, hr=" + HResultToString(displayNameHr));
-            initPath_ = L"IShellItem";
+            ASXP_DEBUG_LOG(L"PreviewHandler Initialize(IShellItem): GetDisplayName(SIGDN_FILESYSPATH) failed, hr=" + HResultToString(displayNameHr));
             sourceFilePath_.clear();
             metadata_ = ApiumMetadata{};
+#ifdef ASXP_DEBUG
+            initPath_ = L"IShellItem";
             metadata_.diagnostics.container = L"unknown";
             metadata_.diagnostics.configPartStatus = L"shell item path unavailable";
             metadata_.diagnostics.decode = L"n/a";
             metadata_.diagnostics.apiumDetect = L"n/a";
             metadata_.diagnostics.missingFields = L"file path unavailable";
+#endif
             initialized_ = true;
             return S_OK;
         }
@@ -1608,21 +1613,25 @@ public:
 
         std::vector<uint8_t> fileBytes;
         if (!ReadPreviewFile(path.c_str(), fileBytes, metadata_)) {
-            DebugLogWin(L"PreviewHandler Initialize(IShellItem): ReadPreviewFile failed for " + path);
+            ASXP_DEBUG_LOG(L"PreviewHandler Initialize(IShellItem): ReadPreviewFile failed for " + path);
             fileBytes.clear();
             metadata_ = ApiumMetadata{};
+#ifdef ASXP_DEBUG
             metadata_.diagnostics.container = L"unknown";
             metadata_.diagnostics.configPartStatus = L"shell item file read failed";
             metadata_.diagnostics.decode = L"n/a";
             metadata_.diagnostics.apiumDetect = L"n/a";
             metadata_.diagnostics.missingFields = L"file bytes unavailable";
+#endif
         }
 
+#ifdef ASXP_DEBUG
         initPath_ = L"IShellItem";
+#endif
         sourceFilePath_ = std::move(path);
         LoadMeshInfo(fileBytes);
         initialized_ = true;
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"PreviewHandler Initialize(IShellItem): host=" + hostProcessName_ +
             L", container=" + metadata_.diagnostics.container +
             L", isApium=" + std::wstring(metadata_.isApium ? L"true" : L"false") +
@@ -1651,20 +1660,24 @@ public:
         }
         std::vector<uint8_t> fileBytes;
         if (!ReadPreviewStream(stream, fileBytes, metadata_)) {
-            DebugLogWin(L"PreviewHandler Initialize(IStream): ReadPreviewStream failed");
+            ASXP_DEBUG_LOG(L"PreviewHandler Initialize(IStream): ReadPreviewStream failed");
             fileBytes.clear();
             metadata_ = ApiumMetadata{};
+#ifdef ASXP_DEBUG
             metadata_.diagnostics.container = L"unknown";
             metadata_.diagnostics.configPartStatus = L"stream read failed";
             metadata_.diagnostics.decode = L"n/a";
             metadata_.diagnostics.apiumDetect = L"n/a";
             metadata_.diagnostics.missingFields = L"file bytes unavailable";
+#endif
         }
+#ifdef ASXP_DEBUG
         initPath_ = L"IStream";
+#endif
         sourceFilePath_.clear();
         LoadMeshInfo(fileBytes);
         initialized_ = true;
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"PreviewHandler Initialize(IStream): host=" + hostProcessName_ +
             L", container=" + metadata_.diagnostics.container +
             L", isApium=" + std::wstring(metadata_.isApium ? L"true" : L"false") +
@@ -1681,20 +1694,24 @@ public:
         }
         std::vector<uint8_t> fileBytes;
         if (!ReadPreviewFile(filePath, fileBytes, metadata_)) {
-            DebugLogWin(L"PreviewHandler Initialize(IFile): ReadPreviewFile failed");
+            ASXP_DEBUG_LOG(L"PreviewHandler Initialize(IFile): ReadPreviewFile failed");
             fileBytes.clear();
             metadata_ = ApiumMetadata{};
+#ifdef ASXP_DEBUG
             metadata_.diagnostics.container = L"unknown";
             metadata_.diagnostics.configPartStatus = L"file read failed";
             metadata_.diagnostics.decode = L"n/a";
             metadata_.diagnostics.apiumDetect = L"n/a";
             metadata_.diagnostics.missingFields = L"file bytes unavailable";
+#endif
         }
+#ifdef ASXP_DEBUG
         initPath_ = L"IFile";
+#endif
         sourceFilePath_ = filePath;
         LoadMeshInfo(fileBytes);
         initialized_ = true;
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"PreviewHandler Initialize(IFile): host=" + hostProcessName_ +
             L", container=" + metadata_.diagnostics.container +
             L", isApium=" + std::wstring(metadata_.isApium ? L"true" : L"false") +
@@ -1708,7 +1725,7 @@ public:
         }
         hwndParent_ = hwnd;
         rect_ = *prc;
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"PreviewHandler SetWindow: hwnd=" + std::to_wstring(reinterpret_cast<uintptr_t>(hwndParent_)) +
             L", rect=" + std::to_wstring(rect_.left) + L"," + std::to_wstring(rect_.top) +
             L"," + std::to_wstring(rect_.right) + L"," + std::to_wstring(rect_.bottom));
@@ -1721,7 +1738,7 @@ public:
             return E_INVALIDARG;
         }
         rect_ = *prc;
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"PreviewHandler SetRect: rect=" + std::to_wstring(rect_.left) + L"," + std::to_wstring(rect_.top) +
             L"," + std::to_wstring(rect_.right) + L"," + std::to_wstring(rect_.bottom));
         Layout();
@@ -1735,12 +1752,11 @@ public:
         if (!hwndParent_) {
             return E_UNEXPECTED;
         }
-        const std::wstring fileHint = sourceFilePath_.empty() ? L"<stream>" : sourceFilePath_;
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"PreviewHandler DoPreview: host=" + hostProcessName_ +
             L", pid=" + std::to_wstring(GetCurrentProcessId()) +
             L", initPath=" + initPath_ +
-            L", file=" + fileHint +
+            L", file=" + (sourceFilePath_.empty() ? L"<stream>" : sourceFilePath_) +
             L", isApium=" + std::wstring(metadata_.isApium ? L"true" : L"false") +
             L", container=" + metadata_.diagnostics.container +
             L", meshCandidate=" + std::wstring(knownMeshFile_ ? L"true" : L"false"));
@@ -1748,15 +1764,15 @@ public:
             Layout();
             ShowWindow(hwndPreview_, SW_SHOWNA);
             UpdateWindow(hwndPreview_);
-            DebugLogWin(L"PreviewHandler DoPreview: reused existing preview window");
+            ASXP_DEBUG_LOG(L"PreviewHandler DoPreview: reused existing preview window");
             return S_OK;
         }
         if (!EnsurePreviewPaneClass()) {
-            DebugLogWin(L"PreviewHandler DoPreview: EnsurePreviewPaneClass failed");
+            ASXP_DEBUG_LOG(L"PreviewHandler DoPreview: EnsurePreviewPaneClass failed");
             return E_FAIL;
         }
         if (!EnsurePreviewImageClass()) {
-            DebugLogWin(L"PreviewHandler DoPreview: EnsurePreviewImageClass failed");
+            ASXP_DEBUG_LOG(L"PreviewHandler DoPreview: EnsurePreviewImageClass failed");
             return E_FAIL;
         }
         EnsureRichEditLoaded();
@@ -1790,7 +1806,7 @@ public:
             this);
         if (!hwndPreview_) {
             const DWORD error = GetLastError();
-            DebugLogWin(L"PreviewHandler DoPreview: Create preview pane failed, error=" + std::to_wstring(error));
+            ASXP_DEBUG_LOG(L"PreviewHandler DoPreview: Create preview pane failed, error=" + std::to_wstring(error));
             return HRESULT_FROM_WIN32(error);
         }
 
@@ -1809,7 +1825,7 @@ public:
             this);
         if (!hwndImage_) {
             const DWORD error = GetLastError();
-            DebugLogWin(L"PreviewHandler DoPreview: Create image control failed, error=" + std::to_wstring(error));
+            ASXP_DEBUG_LOG(L"PreviewHandler DoPreview: Create image control failed, error=" + std::to_wstring(error));
             CleanupWindow();
             return HRESULT_FROM_WIN32(error);
         }
@@ -1828,8 +1844,7 @@ public:
             g_module,
             nullptr);
         if (!hwndText_) {
-            const DWORD richEditError = GetLastError();
-            DebugLogWin(L"PreviewHandler DoPreview: Create RichEdit failed, retrying EDIT, error=" + std::to_wstring(richEditError));
+            ASXP_DEBUG_LOG(L"PreviewHandler DoPreview: Create RichEdit failed, retrying EDIT, error=" + std::to_wstring(GetLastError()));
             hwndText_ = CreateWindowExW(
                 WS_EX_CLIENTEDGE,
                 L"EDIT",
@@ -1849,7 +1864,7 @@ public:
         }
         if (!hwndText_) {
             const DWORD error = GetLastError();
-            DebugLogWin(L"PreviewHandler DoPreview: Create EDIT fallback failed, error=" + std::to_wstring(error));
+            ASXP_DEBUG_LOG(L"PreviewHandler DoPreview: Create EDIT fallback failed, error=" + std::to_wstring(error));
             CleanupWindow();
             return HRESULT_FROM_WIN32(error);
         }
@@ -1869,7 +1884,7 @@ public:
             nullptr);
         if (!hwndFooter_) {
             const DWORD error = GetLastError();
-            DebugLogWin(L"PreviewHandler DoPreview: Create footer control failed, error=" + std::to_wstring(error));
+            ASXP_DEBUG_LOG(L"PreviewHandler DoPreview: Create footer control failed, error=" + std::to_wstring(error));
             CleanupWindow();
             return HRESULT_FROM_WIN32(error);
         }
@@ -1894,14 +1909,14 @@ public:
         Layout();
         ShowWindow(hwndPreview_, SW_SHOWNA);
         UpdateWindow(hwndPreview_);
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"PreviewHandler DoPreview: created preview window successfully, hwnd=" +
             std::to_wstring(reinterpret_cast<uintptr_t>(hwndPreview_)));
         return S_OK;
     }
 
     IFACEMETHODIMP Unload() override {
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"PreviewHandler Unload: hwnd=" +
             std::to_wstring(reinterpret_cast<uintptr_t>(hwndPreview_)));
         CleanupWindow();
@@ -1944,7 +1959,7 @@ public:
             return E_POINTER;
         }
         *phwnd = hwndPreview_ ? hwndPreview_ : hwndParent_;
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"PreviewHandler GetWindow: returning hwnd=" +
             std::to_wstring(reinterpret_cast<uintptr_t>(*phwnd)));
         return S_OK;
@@ -2163,7 +2178,7 @@ private:
                 return true;
             }
         }
-        DebugLogWin(L"PreviewHandler: Direct3D mesh initialization failed, hr=" + HResultToString(hr));
+        ASXP_DEBUG_LOG(L"PreviewHandler: Direct3D mesh initialization failed, hr=" + HResultToString(hr));
         DestroyMeshViewport();
         meshViewportFailed_ = true;
         return false;
@@ -2182,7 +2197,7 @@ private:
         if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
             meshPresentRetryPending_ = SetTimer(hwnd, kMeshPresentRetryTimer, 16, nullptr) != 0;
         } else if (FAILED(hr)) {
-            DebugLogWin(L"PreviewHandler: Direct3D mesh render failed, hr=" + HResultToString(hr));
+            ASXP_DEBUG_LOG(L"PreviewHandler: Direct3D mesh render failed, hr=" + HResultToString(hr));
             DestroyMeshViewport();
             meshViewportFailed_ = true;
             Layout();
@@ -2345,7 +2360,10 @@ private:
                 extraLines.push_back(L"Mesh metadata could not be parsed.");
             }
         } else if (!metadata_.isApium) {
-            extraLines = BuildNoMetadataLines(metadata_, initPath_, hostProcessName_);
+            extraLines.push_back(L"No Apium metadata detected for this file.");
+#ifdef ASXP_DEBUG
+            AppendPreviewDiagnostics(extraLines, metadata_, initPath_, hostProcessName_);
+#endif
         } else if (rows.empty()) {
             extraLines.push_back(L"No Apium metadata values available.");
         }
@@ -2432,7 +2450,7 @@ private:
             }
         }
         if (width <= 0 || height <= 0) {
-            DebugLogWin(
+            ASXP_DEBUG_LOG(
                 L"PreviewHandler Layout: skipped, rect=" +
                 std::to_wstring(rect_.left) + L"," + std::to_wstring(rect_.top) +
                 L"," + std::to_wstring(rect_.right) + L"," + std::to_wstring(rect_.bottom));
@@ -2440,7 +2458,7 @@ private:
         }
 
         SetWindowPos(hwndPreview_, HWND_TOP, target.left, target.top, width, height, SWP_SHOWWINDOW | SWP_NOACTIVATE);
-        DebugLogWin(
+        ASXP_DEBUG_LOG(
             L"PreviewHandler Layout: target=" +
             std::to_wstring(target.left) + L"," + std::to_wstring(target.top) +
             L"," + std::to_wstring(target.right) + L"," + std::to_wstring(target.bottom) +
@@ -2517,7 +2535,9 @@ private:
     std::string previewRtf_;
     std::wstring previewText_;
     std::wstring hostProcessName_;
-    std::wstring initPath_;
+#ifdef ASXP_DEBUG
+    const wchar_t* initPath_ = L"unknown";
+#endif
     std::wstring sourceFilePath_;
     MeshPreviewResult meshInfo_;
     MeshPreviewGeometry meshGeometry_;
@@ -2561,7 +2581,7 @@ public:
         } else if (riid == IID_IInitializeWithItem) {
             *ppvObject = static_cast<IInitializeWithItem*>(this);
         } else {
-            DebugLogWin(L"PropertyHandler QueryInterface: unsupported riid=" + GuidToString(riid));
+            ASXP_DEBUG_LOG(L"PropertyHandler QueryInterface: unsupported riid=" + GuidToString(riid));
             return E_NOINTERFACE;
         }
 
@@ -2590,13 +2610,13 @@ public:
         }
         std::vector<uint8_t> fileBytes;
         if (!ReadPreviewStream(stream, fileBytes, metadata_)) {
-            DebugLogWin(L"PropertyHandler Initialize(IStream): ReadPreviewStream failed");
+            ASXP_DEBUG_LOG(L"PropertyHandler Initialize(IStream): ReadPreviewStream failed");
             metadata_ = ApiumMetadata{};
             initialized_ = true;
             return S_OK;
         }
         initialized_ = true;
-        DebugLogWin(metadata_.isApium ? L"PropertyHandler Initialize(IStream): metadata isApium=true" : L"PropertyHandler Initialize(IStream): metadata isApium=false");
+        ASXP_DEBUG_LOG(metadata_.isApium ? L"PropertyHandler Initialize(IStream): metadata isApium=true" : L"PropertyHandler Initialize(IStream): metadata isApium=false");
         return S_OK;
     }
 
@@ -2609,13 +2629,13 @@ public:
         }
         std::vector<uint8_t> fileBytes;
         if (!ReadPreviewFile(filePath, fileBytes, metadata_)) {
-            DebugLogWin(L"PropertyHandler Initialize(IFile): ReadPreviewFile failed");
+            ASXP_DEBUG_LOG(L"PropertyHandler Initialize(IFile): ReadPreviewFile failed");
             metadata_ = ApiumMetadata{};
             initialized_ = true;
             return S_OK;
         }
         initialized_ = true;
-        DebugLogWin(metadata_.isApium ? L"PropertyHandler Initialize(IFile): metadata isApium=true" : L"PropertyHandler Initialize(IFile): metadata isApium=false");
+        ASXP_DEBUG_LOG(metadata_.isApium ? L"PropertyHandler Initialize(IFile): metadata isApium=true" : L"PropertyHandler Initialize(IFile): metadata isApium=false");
         return S_OK;
     }
 
@@ -2630,7 +2650,7 @@ public:
         PWSTR filePath = nullptr;
         const HRESULT displayNameHr = item->GetDisplayName(SIGDN_FILESYSPATH, &filePath);
         if (FAILED(displayNameHr) || !filePath) {
-            DebugLogWin(L"PropertyHandler Initialize(IShellItem): GetDisplayName failed, hr=" + HResultToString(displayNameHr));
+            ASXP_DEBUG_LOG(L"PropertyHandler Initialize(IShellItem): GetDisplayName failed, hr=" + HResultToString(displayNameHr));
             metadata_ = ApiumMetadata{};
             initialized_ = true;
             return S_OK;
@@ -2641,11 +2661,11 @@ public:
 
         std::vector<uint8_t> fileBytes;
         if (!ReadPreviewFile(path.c_str(), fileBytes, metadata_)) {
-            DebugLogWin(L"PropertyHandler Initialize(IShellItem): ReadPreviewFile failed for " + path);
+            ASXP_DEBUG_LOG(L"PropertyHandler Initialize(IShellItem): ReadPreviewFile failed for " + path);
             metadata_ = ApiumMetadata{};
         }
         initialized_ = true;
-        DebugLogWin(metadata_.isApium ? L"PropertyHandler Initialize(IShellItem): metadata isApium=true" : L"PropertyHandler Initialize(IShellItem): metadata isApium=false");
+        ASXP_DEBUG_LOG(metadata_.isApium ? L"PropertyHandler Initialize(IShellItem): metadata isApium=true" : L"PropertyHandler Initialize(IShellItem): metadata isApium=false");
         return S_OK;
     }
 
@@ -2674,7 +2694,7 @@ public:
         }
         PropVariantInit(pv);
         if (!initialized_) {
-            DebugLogWin(L"PropertyHandler GetValue: called before initialization");
+            ASXP_DEBUG_LOG(L"PropertyHandler GetValue: called before initialization");
             return S_OK;
         }
 
@@ -2775,7 +2795,7 @@ public:
             return CLASS_E_NOAGGREGATION;
         }
 
-        DebugLogWin(L"ClassFactory CreateInstance: kind=" + HandlerKindToString(kind_) + L", riid=" + GuidToString(riid));
+        ASXP_DEBUG_LOG(L"ClassFactory CreateInstance: kind=" + HandlerKindToString(kind_) + L", riid=" + GuidToString(riid));
 
         IUnknown* obj = nullptr;
         switch (kind_) {
@@ -2841,11 +2861,11 @@ extern "C" HRESULT __stdcall DllGetClassObject(REFCLSID clsid, REFIID riid, LPVO
     } else if (clsid == CLSID_ApiumSlicerPropertyHandler) {
         kind = HandlerKind::Property;
     } else {
-        DebugLogWin(L"DllGetClassObject: class unavailable clsid=" + GuidToString(clsid));
+        ASXP_DEBUG_LOG(L"DllGetClassObject: class unavailable clsid=" + GuidToString(clsid));
         return CLASS_E_CLASSNOTAVAILABLE;
     }
 
-    DebugLogWin(L"DllGetClassObject: clsid=" + GuidToString(clsid) + L", riid=" + GuidToString(riid));
+    ASXP_DEBUG_LOG(L"DllGetClassObject: clsid=" + GuidToString(clsid) + L", riid=" + GuidToString(riid));
 
     auto* factory = new (std::nothrow) ClassFactory(kind);
     if (!factory) {

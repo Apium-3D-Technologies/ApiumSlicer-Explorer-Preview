@@ -332,7 +332,12 @@ int wmain(int argc, wchar_t** argv) {
         Check(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)), "COM initialization failed");
         HMODULE dll = LoadLibraryW(argv[1]);
         Check(dll != nullptr, "Cannot load preview DLL");
-        const bool expectPreviewDebug = argc >= 3 && std::wstring_view(argv[2]) == L"--expect-debug";
+        const bool expectDebugOverride = argc >= 3 && std::wstring_view(argv[2]) == L"--expect-debug";
+#ifdef ASXP_DEBUG
+        constexpr bool expectPreviewDebug = true;
+#else
+        const bool expectPreviewDebug = expectDebugOverride;
+#endif
         const std::string plainGcode = "; Non-Apium G-code without metadata\nG28\nG1 X0 Y0\n";
         const auto noMetadataPreview = CheckPreview(dll, {plainGcode.begin(), plainGcode.end()}, nullptr, false, false);
         Check(noMetadataPreview.find(L"No Apium metadata detected for this file.") != std::wstring::npos, "Missing no-metadata notice");
@@ -360,7 +365,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(peekPreview.find(L"Chamber Temperature: 75 \u00b0C") != std::wstring::npos, "Missing chamber temperature");
         Check(peekPreview.find(L"Filament Used: 46.37 g / 13.77 m") != std::wstring::npos, "Missing calculated filament usage");
         for (const auto* marker : {L"Debug:", L"Build:", L"Host:", L"InitPath:", L"Container:", L"ConfigPart:", L"Decode:", L"ApiumDetect:", L"MissingFields:"}) {
-            Check((noMetadataPreview.find(marker) != std::wstring::npos) == expectPreviewDebug, "Preview diagnostics must match SHOW_DEBUG");
+            Check((noMetadataPreview.find(marker) != std::wstring::npos) == expectPreviewDebug, "Preview diagnostics must match ASXP_DEBUG");
         }
         CheckThumbnail(dll, bytes);
         CheckThumbnail(dll, asciiBytes);
@@ -372,7 +377,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(openPreview.find(L"Mesh errors: 3 (open edges: 3)") != std::wstring::npos && openPreview.find(L"Volume: n/a") != std::wstring::npos, "Open-edge error breakdown missing from preview");
         const auto degeneratePreview = CheckPreview(dll, SingleTriangle({{{0, 0, 0}, {1, 0, 0}, {2, 0, 0}}}));
         Check(degeneratePreview.find(L"Mesh errors: 1 (degenerate triangles: 1)") != std::wstring::npos && degeneratePreview.find(L"Parts: 0") != std::wstring::npos, "Degenerate-only mesh diagnostics missing from preview");
-        if (argc >= 3 && !expectPreviewDebug) {
+        if (argc >= 3 && !expectDebugOverride) {
             std::ifstream file(std::filesystem::path(argv[2]), std::ios::binary);
             Check(file.good(), "Cannot open requested sample");
             const std::vector<uint8_t> sample{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};

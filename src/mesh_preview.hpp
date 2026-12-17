@@ -40,7 +40,9 @@ struct MeshPreviewResult {
     bool rendered = false;
     bool isMesh = false;
     std::wstring format;
+#ifdef ASXP_DEBUG
     std::wstring status;
+#endif
     size_t triangles = 0;
     size_t polygons = 0;
     size_t vertices = 0;

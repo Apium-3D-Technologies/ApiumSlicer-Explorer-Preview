@@ -34,6 +34,9 @@ cmake --build build-ninja
 
 **Output:** `build-ninja/ApiumSlicerExplorerPreview.dll`
 
+Logging and preview diagnostics are disabled by default in every build configuration.
+To enable them, configure CMake with `-DASXP_DEBUG=ON` or define `ASXP_DEBUG`
+explicitly with the MSVC compiler flag `/DASXP_DEBUG`.
 
 ## Bundled Third-Party Code
 See [NOTICES.md](NOTICES.md) for third-party attribution details.

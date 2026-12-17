@@ -22,6 +22,11 @@ set(AP_VERSION_HEADER "${CMAKE_BINARY_DIR}/generated/apium_version.h")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
 configure_file("${CMAKE_SOURCE_DIR}/src/apium_version.h.in" "${AP_VERSION_HEADER}" @ONLY)
 
+option(ASXP_DEBUG "Compile Explorer preview logging and diagnostics" OFF)
+if (ASXP_DEBUG)
+    add_compile_definitions(ASXP_DEBUG)
+endif()
+
 add_library(ApiumSlicerExplorerPreview SHARED
     src/dllmain.cpp
     src/mesh_preview.cpp

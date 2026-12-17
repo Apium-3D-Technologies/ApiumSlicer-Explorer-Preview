@@ -832,7 +832,9 @@ MeshPreviewResult AnalyzeMeshPreview(
         if (geometry) {
             *geometry = {};
         }
+#ifdef ASXP_DEBUG
         result.status = L"mesh parse failed";
+#endif
         return result;
     }
 
@@ -841,7 +843,9 @@ MeshPreviewResult AnalyzeMeshPreview(
     if (geometry) {
         *geometry = {std::move(mesh.triangles), bounds.min, bounds.max};
     }
+#ifdef ASXP_DEBUG
     result.status = L"ok";
+#endif
     return result;
 }
 
@@ -859,14 +863,18 @@ MeshPreviewResult RenderMeshPreviewToHBitmap(
         *outBitmap = nullptr;
     }
     if (!outBitmap) {
+#ifdef ASXP_DEBUG
         result.status = L"missing output bitmap pointer";
+#endif
         return result;
     }
 
     Mesh mesh;
     std::wstring format;
     if (!ParseMesh(fileBytes, pathHint, mesh, format)) {
+#ifdef ASXP_DEBUG
         result.status = L"mesh parse failed";
+#endif
         return result;
     }
 
@@ -874,12 +882,16 @@ MeshPreviewResult RenderMeshPreviewToHBitmap(
     PopulateMeshResult(result, mesh, bounds, format);
     const auto bitmap = RenderMeshToBitmap(mesh.triangles, bounds.min, bounds.max, requestedMaxSize);
     if (!bitmap.has_value()) {
+#ifdef ASXP_DEBUG
         result.status = L"mesh render failed";
+#endif
         return result;
     }
 
     *outBitmap = bitmap.value();
     result.rendered = true;
+#ifdef ASXP_DEBUG
     result.status = L"ok";
+#endif
     return result;
 }

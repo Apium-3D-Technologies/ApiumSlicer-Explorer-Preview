@@ -99,7 +99,9 @@ void CheckMetadata(const ApiumMetadata& metadata) {
     Check(metadata.printer == L"P400", "footer must override header");
     Check(metadata.materialType == L"PEEK" && metadata.nozzleTemperature == L"400", "material/temperature");
     Check(metadata.infillPattern == L"gyroid" && metadata.infillDensity == L"25%", "infill");
+#ifdef ASXP_DEBUG
     Check(metadata.diagnostics.missingFields == L"none", "all required fields");
+#endif
 }
 
 void TestSparseGcode() {

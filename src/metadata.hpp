@@ -31,6 +31,7 @@ struct ApiumMetadata {
 
     std::vector<uint8_t> thumbnailBytes;
 
+#ifdef ASXP_DEBUG
     struct ParseDiagnostics {
         std::wstring container;
         std::wstring configPartStatus;
@@ -39,6 +40,7 @@ struct ApiumMetadata {
         std::wstring apiumDetect;
         std::wstring missingFields;
     } diagnostics;
+#endif
 };
 
 bool ReadStreamFully(IStream* stream, std::vector<uint8_t>& outBytes);

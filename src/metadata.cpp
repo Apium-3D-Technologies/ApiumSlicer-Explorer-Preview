@@ -61,12 +61,14 @@ struct SemVer {
     std::string original;
 };
 
+#ifdef ASXP_DEBUG
 void DebugLog(std::string_view message) {
     std::string output = "[ApiumPreview] ";
     output.append(message.begin(), message.end());
     output.push_back('\n');
     OutputDebugStringA(output.c_str());
 }
+#endif
 
 std::wstring TrimWide(std::wstring value) {
     const auto notSpace = [](wchar_t ch) { return iswspace(ch) == 0; };
@@ -117,7 +119,9 @@ std::string WidePathToAscii(std::wstring_view path) {
 
 struct ZipEntryRecord {
     mz_uint index = 0;
+#ifdef ASXP_DEBUG
     std::string path;
+#endif
     std::string normalizedPath;
 };
 
@@ -144,8 +148,10 @@ bool BuildZipEntryIndex(
         }
         ZipEntryRecord record;
         record.index = i;
-        record.path = stat.m_filename ? stat.m_filename : "";
-        record.normalizedPath = NormalizeZipPathAscii(record.path);
+#ifdef ASXP_DEBUG
+        record.path = stat.m_filename;
+#endif
+        record.normalizedPath = NormalizeZipPathAscii(stat.m_filename);
         entries.push_back(std::move(record));
     }
     return true;
@@ -177,31 +183,21 @@ bool ExtractZipEntryToBytes(
     return true;
 }
 
-bool ExtractZipEntryByNormalizedPath(
+const ZipEntryRecord* ExtractZipEntryByNormalizedPath(
     mz_zip_archive& zipArchive,
     const std::vector<ZipEntryRecord>& entries,
     std::string_view normalizedPath,
-    std::vector<uint8_t>& outBytes,
-    std::string* outMatchedPath) {
+    std::vector<uint8_t>& outBytes) {
     outBytes.clear();
-    if (outMatchedPath) {
-        outMatchedPath->clear();
-    }
 
     const std::string target = NormalizeZipPathAscii(std::string(normalizedPath));
     for (const ZipEntryRecord& entry : entries) {
         if (entry.normalizedPath != target) {
             continue;
         }
-        if (!ExtractZipEntryToBytes(zipArchive, entry.index, outBytes)) {
-            return false;
-        }
-        if (outMatchedPath) {
-            *outMatchedPath = entry.path;
-        }
-        return true;
+        return ExtractZipEntryToBytes(zipArchive, entry.index, outBytes) ? &entry : nullptr;
     }
-    return false;
+    return nullptr;
 }
 
 bool IsLikelyThumbnailPathAscii(std::string_view normalizedPath) {
@@ -512,11 +508,16 @@ bool DetectLikelyUtf16(const std::vector<uint8_t>& bytes, bool& littleEndianOut)
     return false;
 }
 
-bool DecodeConfigBytesToText(const std::vector<uint8_t>& bytes, std::string& outText, std::wstring* outDecodeKind) {
+bool DecodeConfigBytesToText(
+    const std::vector<uint8_t>& bytes,
+    std::string& outText,
+    [[maybe_unused]] std::wstring* outDecodeKind) {
     outText.clear();
+#ifdef ASXP_DEBUG
     if (outDecodeKind) {
         *outDecodeKind = L"raw";
     }
+#endif
     if (bytes.empty()) {
         return false;
     }
@@ -526,41 +527,46 @@ bool DecodeConfigBytesToText(const std::vector<uint8_t>& bytes, std::string& out
         bytes[1] == 0xBB &&
         bytes[2] == 0xBF) {
         outText.assign(reinterpret_cast<const char*>(bytes.data() + 3), bytes.size() - 3);
+#ifdef ASXP_DEBUG
         if (outDecodeKind) {
             *outDecodeKind = L"UTF8";
         }
+#endif
         return true;
     }
 
     if (bytes.size() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
         const bool ok = DecodeUtf16BytesToUtf8(bytes, true, 2, outText);
+#ifdef ASXP_DEBUG
         if (ok && outDecodeKind) {
             *outDecodeKind = L"UTF16LE";
         }
+#endif
         return ok;
     }
     if (bytes.size() >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
         const bool ok = DecodeUtf16BytesToUtf8(bytes, false, 2, outText);
+#ifdef ASXP_DEBUG
         if (ok && outDecodeKind) {
             *outDecodeKind = L"UTF16BE";
         }
+#endif
         return ok;
     }
 
     bool littleEndian = true;
     if (DetectLikelyUtf16(bytes, littleEndian)) {
         if (DecodeUtf16BytesToUtf8(bytes, littleEndian, 0, outText)) {
+#ifdef ASXP_DEBUG
             if (outDecodeKind) {
                 *outDecodeKind = littleEndian ? L"UTF16LE" : L"UTF16BE";
             }
+#endif
             return true;
         }
     }
 
     outText.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    if (outDecodeKind) {
-        *outDecodeKind = L"raw";
-    }
     return true;
 }
 
@@ -1238,6 +1244,7 @@ bool ParseGcodeThumbnailBlock(std::string_view text, size_t scanStart, std::vect
     return DecodeBase64(base64Data, outPngBytes);
 }
 
+#ifdef ASXP_DEBUG
 std::wstring BuildMissingFields(const ApiumMetadata& metadata) {
     std::vector<std::wstring_view> missing;
     if (metadata.printer.empty()) {
@@ -1281,12 +1288,15 @@ std::wstring BuildMissingFields(const ApiumMetadata& metadata) {
     }
     return text;
 }
+#endif
 
 void ParseGcodeWindows(std::string_view tail, std::string_view header, ApiumMetadata& metadata) {
+#ifdef ASXP_DEBUG
     metadata.diagnostics.configPartStatus = L"n/a";
     metadata.diagnostics.configPartPath = L"n/a";
     metadata.diagnostics.decode = L"n/a";
     metadata.diagnostics.apiumDetect = L"none";
+#endif
 
     ParsedMapResult tailResult = ParseKeyValuesFromText(tail, true);
     ParsedMapResult headerResult = ParseKeyValuesFromText(header, true);
@@ -1295,11 +1305,13 @@ void ParseGcodeWindows(std::string_view tail, std::string_view header, ApiumMeta
         tailResult.keyValues.try_emplace(key, std::move(value));
     }
     tailResult.hasApiumGeneratorMarker |= headerResult.hasApiumGeneratorMarker;
+#ifdef ASXP_DEBUG
     if (tailResult.hasApiumGeneratorMarker) {
         metadata.diagnostics.apiumDetect = L"marker";
     } else if (tailResult.hasApiumConfigBlock) {
         metadata.diagnostics.apiumDetect = L"configblock";
     }
+#endif
     metadata.isApium = tailResult.hasApiumGeneratorMarker || tailResult.hasApiumConfigBlock;
     FillMetadataFieldsFromMap(metadata, tailResult.keyValues);
     const auto& values = tailResult.keyValues;
@@ -1315,7 +1327,9 @@ void ParseGcodeWindows(std::string_view tail, std::string_view header, ApiumMeta
     if (metadata.thumbnailBytes.empty()) {
         (void)ParseGcodeThumbnailBlock(header, 0, metadata.thumbnailBytes);
     }
+#ifdef ASXP_DEBUG
     metadata.diagnostics.missingFields = BuildMissingFields(metadata);
+#endif
 }
 
 std::string_view CompleteTailLines(std::string_view text, bool truncated) {
@@ -1395,36 +1409,44 @@ bool LooksLikeGcode(std::string_view header, std::string_view tail) {
 }
 
 void ParseA3dMetadata(const std::vector<uint8_t>& fileBytes, ApiumMetadata& metadata) {
+#ifdef ASXP_DEBUG
     metadata.diagnostics.configPartStatus = L"not found";
     metadata.diagnostics.configPartPath = L"";
     metadata.diagnostics.decode = L"n/a";
     metadata.diagnostics.apiumDetect = L"none";
+#endif
 
     mz_zip_archive zipArchive = {};
     std::vector<ZipEntryRecord> entries;
     if (!BuildZipEntryIndex(fileBytes, zipArchive, entries)) {
+#ifdef ASXP_DEBUG
         metadata.diagnostics.configPartStatus = L"package open failed";
         metadata.diagnostics.missingFields = BuildMissingFields(metadata);
+#endif
         return;
     }
 
     std::vector<uint8_t> configBytes;
-    std::string matchedConfigPath;
-    const bool hasConfig = ExtractZipEntryByNormalizedPath(
+    const auto* configEntry = ExtractZipEntryByNormalizedPath(
         zipArchive,
         entries,
         "metadata/slic3r_pe.config",
-        configBytes,
-        &matchedConfigPath);
-    if (hasConfig && !configBytes.empty()) {
+        configBytes);
+    if (configEntry && !configBytes.empty()) {
+#ifdef ASXP_DEBUG
         metadata.diagnostics.configPartStatus = L"found";
-        metadata.diagnostics.configPartPath = Utf8OrAnsiToWide(matchedConfigPath);
+        metadata.diagnostics.configPartPath = Utf8OrAnsiToWide(configEntry->path);
+        auto* decodeKind = &metadata.diagnostics.decode;
+#else
+        constexpr std::wstring* decodeKind = nullptr;
+#endif
 
         std::string configText;
-        if (DecodeConfigBytesToText(configBytes, configText, &metadata.diagnostics.decode)) {
+        if (DecodeConfigBytesToText(configBytes, configText, decodeKind)) {
             ParsedMapResult parsed = ParseKeyValuesFromText(configText, false);
             const bool heuristicApium = LooksLikeApiumConfigByKeys(parsed.keyValues);
             metadata.isApium = parsed.hasApiumGeneratorMarker || parsed.hasApiumConfigBlock || heuristicApium;
+#ifdef ASXP_DEBUG
             if (parsed.hasApiumGeneratorMarker) {
                 metadata.diagnostics.apiumDetect = L"marker";
             } else if (parsed.hasApiumConfigBlock) {
@@ -1434,21 +1456,24 @@ void ParseA3dMetadata(const std::vector<uint8_t>& fileBytes, ApiumMetadata& meta
             } else {
                 metadata.diagnostics.apiumDetect = L"none";
             }
+#endif
             FillMetadataFieldsFromMap(metadata, parsed.keyValues);
+#ifdef ASXP_DEBUG
         } else {
             metadata.diagnostics.decode = L"decode failed";
             DebugLog("A3D config decode failed");
+#endif
         }
+#ifdef ASXP_DEBUG
     } else {
-        metadata.diagnostics.configPartStatus = L"not found";
         DebugLog("A3D config part not found");
+#endif
     }
 
     std::vector<uint8_t> thumbnailBytes;
-    std::string matchedThumbnailPath;
     for (const std::wstring_view path : kThumbnailA3dCandidates) {
         const std::string candidate = NormalizeZipPathAscii(WidePathToAscii(path));
-        if (ExtractZipEntryByNormalizedPath(zipArchive, entries, candidate, thumbnailBytes, &matchedThumbnailPath) &&
+        if (ExtractZipEntryByNormalizedPath(zipArchive, entries, candidate, thumbnailBytes) &&
             !thumbnailBytes.empty()) {
             break;
         }
@@ -1459,7 +1484,6 @@ void ParseA3dMetadata(const std::vector<uint8_t>& fileBytes, ApiumMetadata& meta
                 continue;
             }
             if (ExtractZipEntryToBytes(zipArchive, entry.index, thumbnailBytes) && !thumbnailBytes.empty()) {
-                matchedThumbnailPath = entry.path;
                 break;
             }
         }
@@ -1479,7 +1503,9 @@ void ParseA3dMetadata(const std::vector<uint8_t>& fileBytes, ApiumMetadata& meta
     EndZipReader(zipArchive);
 
     metadata.printTime.clear();
+#ifdef ASXP_DEBUG
     metadata.diagnostics.missingFields = BuildMissingFields(metadata);
+#endif
 }
 
 } // namespace
@@ -1543,7 +1569,9 @@ bool ReadPreviewStream(IStream* stream, std::vector<uint8_t>& outBytes, ApiumMet
     }
 
     const auto tail = CompleteTailLines(ByteView(tailBytes), tailSize < fileSize);
+#ifdef ASXP_DEBUG
     metadata.diagnostics.container = L"GCODE";
+#endif
     ParseGcodeWindows(tail, {}, metadata);
     const bool needsHeader = !metadata.isApium || metadata.thumbnailBytes.empty();
     std::string_view header;
@@ -1807,7 +1835,9 @@ bool DecodePngToHBitmap(const std::vector<uint8_t>& pngBytes, UINT requestedMaxS
 ApiumMetadata ParseApiumMetadata(const std::vector<uint8_t>& fileBytes) {
     ApiumMetadata metadata;
     metadata.isZipContainer = IsZipContainer(fileBytes);
+#ifdef ASXP_DEBUG
     metadata.diagnostics.container = metadata.isZipContainer ? L"ZIP(A3D)" : L"GCODE";
+#endif
 
     if (metadata.isZipContainer) {
         ParseA3dMetadata(fileBytes, metadata);
@@ -1815,6 +1845,7 @@ ApiumMetadata ParseApiumMetadata(const std::vector<uint8_t>& fileBytes) {
         ParseGcodeMetadata(fileBytes, metadata);
     }
 
+#ifdef ASXP_DEBUG
     if (metadata.isZipContainer) {
         DebugLog(metadata.isApium ? "Parse result: container=A3D, isApium=true" : "Parse result: container=A3D, isApium=false");
     } else {
@@ -1823,5 +1854,6 @@ ApiumMetadata ParseApiumMetadata(const std::vector<uint8_t>& fileBytes) {
     if (metadata.diagnostics.missingFields.empty()) {
         metadata.diagnostics.missingFields = BuildMissingFields(metadata);
     }
+#endif
     return metadata;
 }
