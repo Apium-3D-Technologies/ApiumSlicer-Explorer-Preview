@@ -16,19 +16,22 @@ ApiumSlicerExplorerPreview is a Windows shell extension for `.gcode`, `.a3d`, `.
 Build toolchain requirement:
 - MSVC (`cl.exe`) is required. GCC/MinGW builds are not supported by this project.
 
+The build script defaults to `MinSizeRel`, which uses MSVC size optimization
+and link-time code generation for the DLL. Use `-Config Release` or `-Config Debug`
+to select another configuration when running the script.
 
 ## Build (Visual Studio Generator)
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release
+cmake --build build --config MinSizeRel
 ```
 
-**Output:** `build/Release/ApiumSlicerExplorerPreview.dll`
+**Output:** `build/MinSizeRel/ApiumSlicerExplorerPreview.dll`
 
 
 ## Build (Ninja Generator)
 ```powershell
-cmake -S . -B build-ninja -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build-ninja -G Ninja
 cmake --build build-ninja
 ```
 

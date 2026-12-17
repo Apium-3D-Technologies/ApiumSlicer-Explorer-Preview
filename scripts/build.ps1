@@ -13,7 +13,7 @@ Windows session after successful registration.
 .EXAMPLE
 ./scripts/build.ps1 -Ninja -BuildDir build-gpu-ninja -Register -RestartExplorer
 .EXAMPLE
-./scripts/build.ps1 -Ninja -Config Release
+./scripts/build.ps1 -Ninja
 .EXAMPLE
 ./scripts/build.ps1 -BuildDir build-review -Clean -StopProcesses
 #>
@@ -23,7 +23,7 @@ param(
     [string]$Generator = "VisualStudio",
 
     [ValidateSet("Debug", "Release", "RelWithDebInfo", "MinSizeRel")]
-    [string]$Config = "Release",
+    [string]$Config = "MinSizeRel",
 
     [string]$BuildDir = "",
     [switch]$Clean,

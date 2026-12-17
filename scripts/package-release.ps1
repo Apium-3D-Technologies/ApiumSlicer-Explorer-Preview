@@ -3,7 +3,7 @@ param(
     [string]$BuildDir = "build",
 
     [ValidateSet("Debug", "Release", "RelWithDebInfo", "MinSizeRel")]
-    [string]$Config = "Release",
+    [string]$Config = "MinSizeRel",
 
     [string]$OutputDir = "dist"
 )

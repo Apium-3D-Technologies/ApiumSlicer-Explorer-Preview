@@ -133,8 +133,9 @@ function Resolve-DllPath {
 
     $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
     $candidates = @(
-        (Join-Path $repoRoot "build\Release\ApiumSlicerExplorerPreview.dll"),
-        (Join-Path $repoRoot "build-ninja\ApiumSlicerExplorerPreview.dll")
+        (Join-Path $repoRoot "build\MinSizeRel\ApiumSlicerExplorerPreview.dll"),
+        (Join-Path $repoRoot "build-ninja\ApiumSlicerExplorerPreview.dll"),
+        (Join-Path $repoRoot "build\Release\ApiumSlicerExplorerPreview.dll")
     )
 
     foreach ($candidate in $candidates) {

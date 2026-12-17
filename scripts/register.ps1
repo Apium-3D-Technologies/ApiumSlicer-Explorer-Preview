@@ -5,7 +5,7 @@ Register the shell extension or only its Explorer property schema.
 DLL registration always uses a private copy outside the build directory.
 Each registration gets a new directory so loaded copies never block updates.
 .EXAMPLE
-./scripts/register.ps1 -DllPath ./build/Release/ApiumSlicerExplorerPreview.dll
+./scripts/register.ps1 -DllPath ./build/MinSizeRel/ApiumSlicerExplorerPreview.dll
 .EXAMPLE
 ./scripts/register.ps1 -MachineOnly
 .EXAMPLE
@@ -128,8 +128,9 @@ function Resolve-DllPath {
 
     $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
     $candidates = @(
-        (Join-Path $repoRoot "build\Release\ApiumSlicerExplorerPreview.dll"),
-        (Join-Path $repoRoot "build-ninja\ApiumSlicerExplorerPreview.dll")
+        (Join-Path $repoRoot "build\MinSizeRel\ApiumSlicerExplorerPreview.dll"),
+        (Join-Path $repoRoot "build-ninja\ApiumSlicerExplorerPreview.dll"),
+        (Join-Path $repoRoot "build\Release\ApiumSlicerExplorerPreview.dll")
     )
 
     foreach ($candidate in $candidates) {

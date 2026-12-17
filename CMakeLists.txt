@@ -1,5 +1,15 @@
 cmake_minimum_required(VERSION 3.20)
 
+get_property(ASXP_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if (NOT ASXP_MULTI_CONFIG AND NOT CMAKE_BUILD_TYPE AND "$ENV{CMAKE_BUILD_TYPE}" STREQUAL "")
+    set(CMAKE_BUILD_TYPE MinSizeRel CACHE STRING "Build configuration" FORCE)
+endif()
+
+if (CMAKE_GENERATOR STREQUAL "Ninja Multi-Config" AND NOT DEFINED CMAKE_CONFIGURATION_TYPES
+        AND "$ENV{CMAKE_CONFIGURATION_TYPES}" STREQUAL "")
+    set(CMAKE_CONFIGURATION_TYPES "MinSizeRel;Debug;Release;RelWithDebInfo" CACHE STRING "Available build configurations")
+endif()
+
 project(ApiumSlicerExplorerPreview LANGUAGES C CXX RC)
 include("${CMAKE_SOURCE_DIR}/version.inc")
 
@@ -38,6 +48,17 @@ add_library(ApiumSlicerExplorerPreview SHARED
 
 set_target_properties(ApiumSlicerExplorerPreview PROPERTIES
     OUTPUT_NAME "ApiumSlicerExplorerPreview"
+    INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE
+)
+
+# MinSizeRel already selects /O1. Let the linker discard or fold individual
+# data and code sections after whole-program optimization.
+target_compile_options(ApiumSlicerExplorerPreview PRIVATE
+    "$<$<AND:$<CONFIG:MinSizeRel>,$<COMPILE_LANGUAGE:C,CXX>>:/Gw>"
+)
+target_link_options(ApiumSlicerExplorerPreview PRIVATE
+    "$<$<CONFIG:MinSizeRel>:/OPT:REF>"
+    "$<$<CONFIG:MinSizeRel>:/OPT:ICF>"
 )
 
 target_include_directories(ApiumSlicerExplorerPreview PRIVATE

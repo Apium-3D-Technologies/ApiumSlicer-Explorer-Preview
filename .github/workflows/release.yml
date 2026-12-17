@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Configure Release build
+      - name: Configure MinSizeRel build
         run: |
           $cmakeArgs = @('-S', '.', '-B', 'build', '-G', 'Visual Studio 17 2022', '-A', 'x64', '-DBUILD_TESTING=ON')
           if ($env:RELEASE_TAG -cmatch '^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$') {
@@ -41,10 +41,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build DLL and tests
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config MinSizeRel --parallel
 
       - name: Run tests
-        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+        run: ctest --test-dir build -C MinSizeRel --output-on-failure --no-tests=error
 
       - name: Package release assets
         run: ./scripts/package-release.ps1
